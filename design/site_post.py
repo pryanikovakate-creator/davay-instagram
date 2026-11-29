@@ -69,13 +69,13 @@ def free_list():
     return out
 
 
-def material(slug):
+def material(slug, paid=False):
     url = f"{SITE}/material/{slug}/"
     s = get(url).decode("utf-8")
     lines = text_lines(s)
     h1 = re.search(r"<h1[^>]*>(.*?)</h1>", s, re.S)
     title = H.unescape(re.sub(r"<[^>]+>", "", h1.group(1))).strip() if h1 else lines[0]
-    if "Бесплатно" not in lines[: lines.index(title) + 8 if title in lines else 40]:
+    if not paid and "Бесплатно" not in lines[: lines.index(title) + 8 if title in lines else 40]:
         raise SystemExit(f"{slug}: это не бесплатный материал — не публикуем")
     i = len(lines) - 1 - lines[::-1].index(title) if title in lines else 0
     head = lines[i + 1:i + 8]
@@ -84,15 +84,19 @@ def material(slug):
     try:
         j = lines.index("⤢ Увеличить", i)
     except ValueError:
-        j = lines.index("Бесплатно", i)
-    desc = lines[j + 1] if j + 1 < len(lines) else ""
+        j = lines.index("Бесплатно", i) if "Бесплатно" in lines[i:] else i + 1
+    j += 1
+    while paid and j < len(lines) and lines[j].startswith("Показаны"):
+        j += 1  # у платных тетрадей первая строка — подпись к галерее
+    desc = lines[j] if j < len(lines) else ""
     how = []
     if "Как заниматься" in lines:
         k = lines.index("Как заниматься") + 1
         while k < len(lines) and not lines[k].startswith("Новые материалы выходят") and not lines[k].startswith("Платная"):
             how.append(lines[k])
             k += 1
-    topics = sorted(set(re.findall(r'href="/topic/([a-z]+)/"', s[:s.find("Ещё для маленьких") if "Ещё для маленьких" in s else len(s)])))
+    cut = min([s.find(x) for x in ("Ещё для маленьких", "Другие тетради и наборы") if x in s] or [len(s)])
+    topics = sorted(set(re.findall(r'href="/topic/([a-z]+)/"', s[:cut])))
     previews = sorted(set(re.findall(rf"/previews/{re.escape(slug)}/(\d+)\.jpg", s)), key=int)
     if not previews:
         raise SystemExit(f"{slug}: на странице нет превью листов")
