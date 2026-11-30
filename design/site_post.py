@@ -86,7 +86,7 @@ def material(slug, paid=False):
     except ValueError:
         j = lines.index("Бесплатно", i) if "Бесплатно" in lines[i:] else i + 1
     j += 1
-    while paid and j < len(lines) and lines[j].startswith("Показаны"):
+    while paid and j < len(lines) and lines[j].startswith(("Показаны", "▶")):
         j += 1  # у платных тетрадей первая строка — подпись к галерее
     desc = lines[j] if j < len(lines) else ""
     how = []
