@@ -5,6 +5,9 @@
         — все бесплатные материалы с сайта (адрес и название)
     python3 design/site_post.py feed  <адрес> <ГГГГ-ММ-ДД> [папка]
     python3 design/site_post.py story <адрес> <ГГГГ-ММ-ДД> [папка]
+    --paid (к любой команде) — платные тетради: list --paid — их список; feed/story --paid —
+        подпись со страницы без цены, оплаты и корзины, в конце «Подробнее — на сайте»,
+        у сторис нет плашки «Бесплатно».
 
 <адрес> — часть ссылки после /material/, например zimnie-labirinty.
 Картинки — превью листов с сайта, целиком, на светлом фоне. Подпись — название,
@@ -29,6 +32,18 @@ INK = (38, 35, 51)
 PURPLE = (106, 74, 200)
 CAPTION_LIMIT = 2200
 TAIL = "\n\nСкачать бесплатно — по ссылке в шапке профиля 💛"
+PAID_TAIL = "\n\nПодробнее — на сайте davayuznaem.ru"
+# платные тетради: без цены, оплаты, корзины и скидок (решение Екатерины от 08.12.2026)
+PRICE = re.compile(r"₽|руб|\bцен[аеуы]|оплат|купи|покуп|скидк|корзин", re.I)
+
+
+def no_price(text):
+    """Убирает предложения с ценой, оплатой и покупкой; остальной текст — как на сайте."""
+    out = []
+    for line in text.split("\n"):
+        parts = re.split(r"(?<=[.!?])\s+", line)
+        out.append(" ".join(p for p in parts if not PRICE.search(p)))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 TAGS = {
     "math": "#математикадлядетей #счётдлядетей", "letters": "#учимбуквы #азбука",
@@ -60,6 +75,17 @@ def text_lines(s):
     return [l.strip() for l in H.unescape(s).split("\n") if l.strip()]
 
 
+def paid_list():
+    """Платные тетради и наборы: всё из каталога, чего нет среди бесплатных."""
+    s = get(f"{SITE}/catalog/").decode("utf-8")
+    free = set(free_list())
+    out = []
+    for slug in re.findall(r'href="(?:https://davayuznaem\.ru)?/material/([^/"]+)/"', s):
+        if slug not in out and slug not in free:
+            out.append(slug)
+    return out
+
+
 def free_list():
     s = get(f"{SITE}/catalog/free/").decode("utf-8")
     out = []
@@ -86,8 +112,8 @@ def material(slug, paid=False):
     except ValueError:
         j = lines.index("Бесплатно", i) if "Бесплатно" in lines[i:] else i + 1
     j += 1
-    while j < len(lines) and lines[j] in ("‹", "›", "←", "→"):
-        j += 1  # стрелки галереи — не описание
+    while j < len(lines) and lines[j] in ("‹", "›", "←", "→", "Цветная", "Чёрно-белая"):
+        j += 1  # стрелки и переключатели галереи — не описание
     while paid and j < len(lines) and lines[j].startswith(("Показаны", "▶")):
         j += 1  # у платных тетрадей первая строка — подпись к галерее
     desc = lines[j] if j < len(lines) else ""
@@ -116,7 +142,7 @@ KEYWORD_TAGS = [
 ]
 
 
-def caption(m):
+def caption(m, paid=False):
     found = [TAGS[t] for t in m["topics"] if t in TAGS]
     hay = (m["title"] + " " + m["description"]).lower()
     found += [t for rx, t in KEYWORD_TAGS if re.search(rx, hay)]
@@ -128,9 +154,14 @@ def caption(m):
     meta = " · ".join(x for x in (m["age"], m["format"].replace(" · PDF", "")) if x)
     head = f"{m['title']}\n{meta}\n\n{m['description']}" if meta else f"{m['title']}\n\n{m['description']}"
     how = list(m["how"])
+    if paid:
+        head = no_price(head)
+        how = [h for h in (no_price(x) for x in how) if h]
     while True:
         body = head + ("\n\nКак заниматься:\n" + "\n\n".join(how) if how else "")
-        full = body + TAIL + "\n\n" + tags
+        full = body + (PAID_TAIL if paid else TAIL) + "\n\n" + tags
+        if paid:
+            assert not PRICE.search(full), "в подписи платной тетради осталась цена"
         if len(full) <= CAPTION_LIMIT or not how:
             return full[:CAPTION_LIMIT]
         how.pop()  # убираем последние абзацы, если подпись не помещается
@@ -169,8 +200,8 @@ def text_c(d, xy, text, f, fill):
         x += wd + gap
 
 
-def build(kind, slug, date, folder=None):
-    m = material(slug)
+def build(kind, slug, date, folder=None, paid=False):
+    m = material(slug, paid=paid)
     out = Path(folder) if folder else ROOT / "posts" / "drafts" / f"{date}-{slug}"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.jpg"):
@@ -179,14 +210,16 @@ def build(kind, slug, date, folder=None):
     if kind == "feed":
         for n, sh in enumerate(sheets[:10], 1):
             sheet_on((1080, 1350), sh, 1250).save(out / f"{n}.jpg", quality=92)
-        meta = {"publish_at": f"{date}T10:00:00+03:00", "type": "feed", "caption": caption(m),
+        meta = {"publish_at": f"{date}T10:00:00+03:00", "type": "feed", "caption": caption(m, paid),
                 "images": [f"{n}.jpg" for n in range(1, min(len(sheets), 10) + 1)]}
     else:
         img = sheet_on((1080, 1920), sheets[0], 1420, top=330)
         d = ImageDraw.Draw(img)
-        d.rounded_rectangle([90, 160, 400, 250], 45, fill=PURPLE)
-        d.text((245, 205), "Бесплатно", font=font(46), fill="white", anchor="mm")
-        text_c(d, (540, 1830), "ссылка в шапке профиля", font(44, 800), INK)
+        if not paid:
+            d.rounded_rectangle([90, 160, 400, 250], 45, fill=PURPLE)
+            d.text((245, 205), "Бесплатно", font=font(46), fill="white", anchor="mm")
+        text_c(d, (540, 1830), "подробнее — ссылка в шапке профиля" if paid else "ссылка в шапке профиля",
+               font(44, 800), INK)
         img.save(out / "1.jpg", quality=92)
         meta = {"publish_at": f"{date}T10:00:00+03:00", "type": "story", "caption": "", "images": ["1.jpg"]}
     (out / "post.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -196,9 +229,11 @@ def build(kind, slug, date, folder=None):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    paid = "--paid" in a
+    a = [x for x in a if x != "--paid"]
     if not a or a[0] == "list":
-        for slug in free_list():
+        for slug in (paid_list() if paid else free_list()):
             print(slug)
     else:
-        out, m = build(a[0], a[1], a[2], a[3] if len(a) > 3 else None)
+        out, m = build(a[0], a[1], a[2], a[3] if len(a) > 3 else None, paid=paid)
         print(out, "—", m["title"], f"({len(m['previews'])} лист.)")
