@@ -218,7 +218,7 @@ def build(kind, slug, date, folder=None, paid=False):
         if not paid:
             d.rounded_rectangle([90, 160, 400, 250], 45, fill=PURPLE)
             d.text((245, 205), "Бесплатно", font=font(46), fill="white", anchor="mm")
-        text_c(d, (540, 1830), "подробнее — ссылка в шапке профиля" if paid else "ссылка в шапке профиля",
+        text_c(d, (540, 1830), "подробнее по ссылке в шапке профиля" if paid else "ссылка в шапке профиля",
                font(44, 800), INK)
         img.save(out / "1.jpg", quality=92)
         meta = {"publish_at": f"{date}T10:00:00+03:00", "type": "story", "caption": "", "images": ["1.jpg"]}
